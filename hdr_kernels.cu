@@ -1,44 +1,38 @@
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
-#include <math.h>
 
-#define TILE_SIZE 16
-
-__global__ void hdr_optimized_kernel(unsigned char* input, unsigned char* output, int width, int height, float exposure, float gamma) {
-    // shared memory
-    __shared__ unsigned char s_tile[TILE_SIZE * TILE_SIZE * 3];
-
+// Simple Global Tone Mapping Kernel
+__global__ void hdr_reinhard_kernel(unsigned char* input, unsigned char* output, int width, int height, float exposure, float gamma) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
-    int tx = threadIdx.x;
-    int ty = threadIdx.y;
-
-    int global_idx = (y * width + x) * 3;
-    int local_idx = (ty * TILE_SIZE + tx) * 3;
 
     if (x < width && y < height) {
-        s_tile[local_idx] = input[global_idx];
-        s_tile[local_idx + 1] = input[global_idx + 1];
-        s_tile[local_idx + 2] = input[global_idx + 2];
-    }
-    __syncthreads();
+        int idx = (y * width + x) * 3;
 
-    // 2. calculation on shared memory
-    if (x < width && y < height) {
-        for (int i = 0; i < 3; i++) {
-            float pixel = (float)s_tile[local_idx + i] / 255.0f;
-            
-            pixel *= exposure;
-            pixel = pixel / (1.0f + pixel); // reinhard tone mapping
-            pixel = powf(pixel, 1.0f / gamma);
+        for (int c = 0; c < 3; c++) {
+            // 1. Normalize RGB to [0, 1]
+            float color = input[idx + c] / 255.0f;
 
-            output[global_idx + i] = (unsigned char)(pixel * 255.0f);
+            // 2. Apply Exposure
+            color *= exposure;
+
+            // 3. Reinhard Tone Mapping Formula: color / (1 + color)
+            float mapped = color / (1.0f + color);
+
+            // 4. Gamma Correction (Simplified)
+            float corrected = powf(mapped, 1.0f / gamma);
+
+            // 5. Back to [0, 255]
+            output[idx + c] = (unsigned char)(corrected * 255.0f);
         }
     }
 }
 
-extern "C" void apply_hdr(unsigned char* d_input, unsigned char* d_output, int width, int height, float exposure, float gamma) {
-    dim3 threads(TILE_SIZE, TILE_SIZE);
-    dim3 blocks((width + TILE_SIZE - 1) / TILE_SIZE, (height + TILE_SIZE - 1) / TILE_SIZE);
-    hdr_optimized_kernel<<<blocks, threads>>>(d_input, d_output, width, height, exposure, gamma);
+// Wrapper for C++ call
+extern "C" void apply_hdr(unsigned char* d_input, unsigned char* d_output, int w, int h, float exp, float gam) {
+    // Standard 16x16 block size (typical student choice)
+    dim3 threads(16, 16);
+    dim3 blocks((w + threads.x - 1) / threads.x, (h + threads.y - 1) / threads.y);
+
+    hdr_reinhard_kernel<<<blocks, threads>>>(d_input, d_output, w, h, exp, gam);
 }

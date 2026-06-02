@@ -3,12 +3,11 @@
 
 #include <string>
 
+// enum for managing different image filters
 enum FilterType {
     NONE,
     GRAYSCALE,
-    HDR_TONEMAPPING // new hdr 
+    HDR_TONEMAPPING
 };
-
-FilterType stringToFilterType(const std::string& str);
 
 #endif
